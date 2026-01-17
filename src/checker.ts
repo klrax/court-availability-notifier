@@ -105,23 +105,17 @@ const SITES: SiteConfig[] = [
       return { available: true, slots };
     },
   },
-  {
-    name: 'Roland Garros Tickets',
-    url: 'https://tickets.rolandgarros.com/en/decouvrir-nos-offres/a-la-journee',
-    checkAvailability: async (page: Page): Promise<boolean> => {
-      // TODO: Implement specific check logic for Roland Garros
-      // Look for available ticket dates or "Buy" buttons
-      
-      await page.waitForLoadState('networkidle');
-      
-      // Example: Check for available tickets
-      // Customize this based on the actual site structure
-      const buyButtons = await page.locator('button:has-text("Buy"), a:has-text("Buy")').count();
-      const availableText = await page.locator('text=/available|in stock/i').count();
-      
-      return buyButtons > 0 || availableText > 0;
-    },
-  },
+  // Roland Garros checker - uncomment when ticket site opens
+  // {
+  //   name: 'Roland Garros Tickets',
+  //   url: 'https://tickets.rolandgarros.com/en/decouvrir-nos-offres/a-la-journee',
+  //   checkAvailability: async (page: Page): Promise<boolean> => {
+  //     // TODO: Implement specific check logic when site opens
+  //     await page.waitForLoadState('networkidle');
+  //     const buyButtons = await page.locator('button:has-text("Buy"), a:has-text("Buy")').count();
+  //     return buyButtons > 0;
+  //   },
+  // },
 ];
 
 export async function checkAllSites(): Promise<CheckResult[]> {

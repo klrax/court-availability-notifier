@@ -1,16 +1,38 @@
 import sgMail from '@sendgrid/mail';
+import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 import { AvailableSlot } from './types';
 
 dotenv.config();
 
+// SendGrid config
 const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY;
-const FROM_EMAIL = process.env.FROM_EMAIL || 'noreply@example.com';
+
+// Gmail config
+const GMAIL_USER = process.env.GMAIL_USER;
+const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD;
+
+// Common config
+const FROM_EMAIL = process.env.FROM_EMAIL || GMAIL_USER || 'noreply@example.com';
 const NOTIFICATION_EMAILS = process.env.NOTIFICATION_EMAILS?.split(',') || [];
+
+// Determine which email provider to use
+const EMAIL_PROVIDER = SENDGRID_API_KEY ? 'sendgrid' : (GMAIL_USER && GMAIL_APP_PASSWORD ? 'gmail' : 'none');
 
 if (SENDGRID_API_KEY) {
   sgMail.setApiKey(SENDGRID_API_KEY);
 }
+
+// Create Gmail transporter if configured
+const gmailTransporter = GMAIL_USER && GMAIL_APP_PASSWORD
+  ? nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: GMAIL_USER,
+        pass: GMAIL_APP_PASSWORD,
+      },
+    })
+  : null;
 
 export async function sendNotification(
   siteName: string,
@@ -18,8 +40,8 @@ export async function sendNotification(
   details?: string,
   availableSlots?: AvailableSlot[]
 ): Promise<void> {
-  if (!SENDGRID_API_KEY) {
-    console.log('SendGrid API key not configured. Skipping email notification.');
+  if (EMAIL_PROVIDER === 'none') {
+    console.log('No email provider configured. Set SENDGRID_API_KEY or GMAIL_USER + GMAIL_APP_PASSWORD.');
     console.log(`Would have sent notification for: ${siteName}`);
     return;
   }
@@ -28,6 +50,8 @@ export async function sendNotification(
     console.log('No notification emails configured. Skipping email notification.');
     return;
   }
+
+  console.log(`Using email provider: ${EMAIL_PROVIDER}`);
 
   // Format available slots for HTML
   const slotsHtml = availableSlots && availableSlots.length > 0
@@ -61,7 +85,7 @@ export async function sendNotification(
       ).join('\n')}\n`
     : '';
 
-  const subject = `🎟️ 空きあり！ ${siteName}`;
+  const subject = `🎾 【港区施設予約】空きが見つかりました - ${siteName}`;
   const htmlContent = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
       <h2 style="color: #2563eb;">空きが見つかりました！</h2>
