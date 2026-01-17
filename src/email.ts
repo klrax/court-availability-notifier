@@ -113,14 +113,24 @@ This is an automated notification from your Availability Notifier service.
   `;
 
   try {
-    await sgMail.sendMultiple({
-      to: NOTIFICATION_EMAILS,
-      from: FROM_EMAIL,
-      subject,
-      text: textContent,
-      html: htmlContent,
-    });
-    console.log(`Notification sent to ${NOTIFICATION_EMAILS.length} recipients`);
+    if (EMAIL_PROVIDER === 'sendgrid') {
+      await sgMail.sendMultiple({
+        to: NOTIFICATION_EMAILS,
+        from: FROM_EMAIL,
+        subject,
+        text: textContent,
+        html: htmlContent,
+      });
+    } else if (EMAIL_PROVIDER === 'gmail' && gmailTransporter) {
+      await gmailTransporter.sendMail({
+        from: FROM_EMAIL,
+        to: NOTIFICATION_EMAILS.join(','),
+        subject,
+        text: textContent,
+        html: htmlContent,
+      });
+    }
+    console.log(`Notification sent to ${NOTIFICATION_EMAILS.length} recipients via ${EMAIL_PROVIDER}`);
   } catch (error) {
     console.error('Failed to send email notification:', error);
     throw error;
