@@ -1,6 +1,6 @@
 # Availability Notifier
 
-A Cloud Run service that checks website availability using Playwright and sends email notifications via SendGrid.
+A Cloud Run service that checks the Minato-ku facility booking site (港区施設予約) for open tennis courts (テニスコートＡ〜Ｄ at 芝浦中央公園運動場) using Playwright and sends email notifications via Gmail or SendGrid. Each open slot (court + date + time) is alerted at most once per dedupe window (default 6 hours).
 
 ## Setup
 
@@ -20,10 +20,13 @@ cp .env.example .env
 ```
 
 Required variables:
-- `SENDGRID_API_KEY` - Your SendGrid API key
-- `FROM_EMAIL` - Sender email address (must be verified in SendGrid)
+- `GMAIL_USER` + `GMAIL_APP_PASSWORD` (or `SENDGRID_API_KEY`) - Email provider credentials
+- `FROM_EMAIL` - Sender email address
 - `NOTIFICATION_EMAILS` - Comma-separated list of recipient emails
-- `NOTIFICATION_DEDUPE_MINUTES` - Optional window for suppressing repeated notifications for the same slot. Defaults to 60.
+
+Optional variables:
+- `WS_SCS_COURTS` - Courts to check (default: all four, `70300070,70300080,70300090,70300100`)
+- `NOTIFICATION_DEDUPE_MINUTES` - Window for suppressing repeated notifications for the same slot (court + date + time). Defaults to 360 (6 hours).
 
 When availability is found, the service writes a structured Cloud Logging entry after a notification is sent. Future checks query those logs and suppress slots that were already reported within the dedupe window.
 
@@ -66,17 +69,19 @@ docker push gcr.io/$PROJECT_ID/availability-notifier
 gcloud run deploy availability-notifier \
   --image gcr.io/$PROJECT_ID/availability-notifier \
   --platform managed \
-  --region us-central1 \
+  --region asia-northeast1 \
   --memory 1Gi \
-  --timeout 60s \
-  --set-env-vars "SENDGRID_API_KEY=your-key,FROM_EMAIL=noreply@yourdomain.com,NOTIFICATION_EMAILS=user@example.com"
+  --timeout 120s \
+  --set-env-vars "GMAIL_USER=you@gmail.com,GMAIL_APP_PASSWORD=your-app-password,NOTIFICATION_EMAILS=user@example.com,NOTIFICATION_DEDUPE_MINUTES=360"
 ```
+
+To redeploy an existing service without touching its other settings, use `--update-env-vars` instead — `--set-env-vars` replaces all environment variables.
 
 ### 3. Set up Cloud Scheduler for 5-minute intervals
 
 ```bash
 # Get the service URL
-SERVICE_URL=$(gcloud run services describe availability-notifier --platform managed --region us-central1 --format 'value(status.url)')
+SERVICE_URL=$(gcloud run services describe availability-notifier --platform managed --region asia-northeast1 --format 'value(status.url)')
 
 # Create a scheduler job
 gcloud scheduler jobs create http availability-check \
@@ -91,11 +96,13 @@ gcloud scheduler jobs create http availability-check \
 ```
 ├── src/
 │   ├── index.ts      # Express server entry point
-│   ├── checker.ts    # Site checking logic with Playwright
-│   ├── email.ts      # SendGrid email notifications
+│   ├── checker.ts    # Site checking logic with Playwright (loops over courts A–D)
+│   ├── notificationLog.ts # Per-slot alert dedupe via Cloud Logging
+│   ├── email.ts      # Gmail / SendGrid email notifications
 │   └── types.ts      # TypeScript interfaces
 ├── Dockerfile        # Container configuration with Playwright
 ├── playwright.config.ts
+├── NOTES.md          # Repo structure notes and change log
 ├── package.json
 └── tsconfig.json
 ```

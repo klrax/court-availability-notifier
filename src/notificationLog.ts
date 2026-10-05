@@ -2,7 +2,7 @@ import { AvailableSlot } from './types';
 
 const SENT_EVENT = 'availability_notification_sent';
 const SKIPPED_EVENT = 'availability_notification_skipped_recently_reported';
-const DEFAULT_DEDUPE_MINUTES = 60;
+const DEFAULT_DEDUPE_MINUTES = 360;
 const LOG_QUERY_TIMEOUT_MS = 5000;
 const METADATA_ROOT = 'http://metadata.google.internal/computeMetadata/v1';
 

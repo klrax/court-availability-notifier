@@ -12,6 +12,12 @@ const WS_SCS_CONFIG = {
   timePeriod: (process.env.WS_SCS_TIME_PERIOD as TimePeriod) || 'thisweek',
   location: process.env.WS_SCS_LOCATION || '4000_70300',      // 芝浦中央公園運動場
   purpose: process.env.WS_SCS_PURPOSE || '2000_2000040',      // テニス
+  // Courts to check (values of #facility-select on the results page).
+  // Default: テニスコートＡ, Ｂ, Ｃ, Ｄ
+  courts: (process.env.WS_SCS_COURTS || '70300070,70300080,70300090,70300100')
+    .split(',')
+    .map((court) => court.trim())
+    .filter(Boolean),
 };
 
 // Map time period to the radio button ID
@@ -21,6 +27,77 @@ const TIME_PERIOD_MAP: Record<TimePeriod, string> = {
   thisweek: 'thisweek',
   thismonth: 'thismonth',
 };
+
+// Convert time code to readable time
+const TIME_CODE_MAP: Record<string, string> = {
+  '10': '8:00〜10:00',
+  '20': '10:00〜12:00',
+  '30': '12:00〜13:00',
+  '40': '13:00〜15:00',
+  '50': '15:00〜17:00',
+  '60': '17:00〜19:00',
+  '70': '19:00〜21:00',
+};
+
+// The results page shows one court at a time. Switching #facility-select
+// reloads the calendar via AJAX; wait until the caption shows the new court.
+async function selectCourt(page: Page, courtCode: string): Promise<void> {
+  const select = page.locator('#facility-select');
+  if (await select.inputValue() === courtCode) {
+    return;
+  }
+
+  const courtName = (await select.locator(`option[value="${courtCode}"]`).textContent())?.trim();
+  if (!courtName) {
+    throw new Error(`Court ${courtCode} not found in #facility-select`);
+  }
+
+  await select.selectOption(courtCode);
+  await page.locator('#week-info caption', { hasText: courtName }).waitFor({ timeout: 15000 });
+  await page.waitForLoadState('networkidle');
+}
+
+// Extract available slots from the calendar currently shown on the page
+async function extractSlots(page: Page): Promise<AvailableSlot[]> {
+  // Available slots show: calendar_available_outline.svg (空き)
+  // Partially available: calendar_few-available_outline.svg (一部空き)
+  // Booked slots show: calendar_full_outline.svg (予約あり)
+  const noResultsVisible = await page.locator('#aki-notfound:not(.display-none)').count() > 0;
+  if (noResultsVisible) {
+    return [];
+  }
+
+  const slots: AvailableSlot[] = [];
+  const facilityName = (await page.locator('#week-info caption').textContent())?.trim() || '';
+
+  // Get all available cells within the results table only (the legend uses the same icons)
+  const availableCells = page.locator('#week-info td:has(img[src*="calendar_available_outline"]), #week-info td:has(img[src*="calendar_few-available_outline"])');
+  const cellCount = await availableCells.count();
+
+  for (let i = 0; i < cellCount; i++) {
+    const cellId = await availableCells.nth(i).getAttribute('id');
+
+    if (cellId) {
+      // Cell ID format: YYYYMMDD_TimeCode (e.g., 20260117_10)
+      const dateStr = cellId.substring(0, 8);
+      const timeCode = cellId.substring(9);
+
+      // Convert date to Japanese format
+      const year = dateStr.substring(0, 4);
+      const month = dateStr.substring(4, 6);
+      const day = dateStr.substring(6, 8);
+      const japaneseDate = `${year}年${parseInt(month)}月${parseInt(day)}日`;
+
+      slots.push({
+        date: japaneseDate,
+        time: TIME_CODE_MAP[timeCode] || timeCode,
+        facility: facilityName,
+      });
+    }
+  }
+
+  return slots;
+}
 
 const SITES: SiteConfig[] = [
   {
@@ -47,74 +124,27 @@ const SITES: SiteConfig[] = [
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(3000);
       
-      // Step 5: Check results page for availability
-      // Available slots show: calendar_available_outline.svg (空き)
-      // Partially available: calendar_few-available_outline.svg (一部空き)
-      // Booked slots show: calendar_full_outline.svg (予約あり)
-
-      // Only count availability icons within the results table (not the legend)
-      const availableSlots = await page.locator('#week-info img[src*="calendar_available_outline"]').count();
-      const partiallyAvailable = await page.locator('#week-info img[src*="calendar_few-available_outline"]').count();
-      const bookedSlots = await page.locator('#week-info img[src*="calendar_full_outline"]').count();
-
-      console.log(`Availability check: available=${availableSlots}, partial=${partiallyAvailable}, booked=${bookedSlots}`);
-
-      // Check if "no results" message is shown
-      const noResultsVisible = await page.locator('#aki-notfound:not(.display-none)').count() > 0;
-
-      const hasAvailability = (availableSlots > 0 || partiallyAvailable > 0) && !noResultsVisible;
-      console.log(`Has availability: ${hasAvailability}`);
-      
-      if (!hasAvailability) {
-        return { available: false, slots: [] };
-      }
-      
-      // Extract available time slots
+      // Step 5: Check each court's calendar for availability
       const slots: AvailableSlot[] = [];
-      const facilityName = await page.locator('#week-info caption').textContent() || '';
-      
-      // Get all available cells within the results table only
-      const availableCells = page.locator('#week-info td:has(img[src*="calendar_available_outline"]), #week-info td:has(img[src*="calendar_few-available_outline"])');
-      const cellCount = await availableCells.count();
-      console.log(`Found ${cellCount} available cells`);
-      
-      for (let i = 0; i < cellCount; i++) {
-        const cell = availableCells.nth(i);
-        const cellId = await cell.getAttribute('id');
-        console.log(`Cell ${i} id: ${cellId}`);
-        
-        if (cellId) {
-          // Cell ID format: YYYYMMDD_TimeCode (e.g., 20260117_10)
-          const dateStr = cellId.substring(0, 8);
-          const timeCode = cellId.substring(9);
-          
-          // Convert date to Japanese format
-          const year = dateStr.substring(0, 4);
-          const month = dateStr.substring(4, 6);
-          const day = dateStr.substring(6, 8);
-          const japaneseDate = `${year}年${parseInt(month)}月${parseInt(day)}日`;
-          
-          // Convert time code to readable time
-          const timeMap: Record<string, string> = {
-            '10': '8:00〜10:00',
-            '20': '10:00〜12:00',
-            '30': '12:00〜13:00',
-            '40': '13:00〜15:00',
-            '50': '15:00〜17:00',
-            '60': '17:00〜19:00',
-            '70': '19:00〜21:00',
-          };
-          const timeSlot = timeMap[timeCode] || timeCode;
-          
-          slots.push({
-            date: japaneseDate,
-            time: timeSlot,
-            facility: facilityName,
-          });
+      let failedCourts = 0;
+
+      for (const courtCode of WS_SCS_CONFIG.courts) {
+        try {
+          await selectCourt(page, courtCode);
+          const courtSlots = await extractSlots(page);
+          console.log(`Court ${courtCode}: ${courtSlots.length} available slot(s)`);
+          slots.push(...courtSlots);
+        } catch (error) {
+          failedCourts++;
+          console.error(`Error checking court ${courtCode}:`, error);
         }
       }
-      
-      return { available: true, slots };
+
+      if (failedCourts === WS_SCS_CONFIG.courts.length) {
+        throw new Error('Failed to check all courts');
+      }
+
+      return { available: slots.length > 0, slots };
     },
   },
   // Roland Garros checker - uncomment when ticket site opens
