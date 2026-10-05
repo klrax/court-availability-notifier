@@ -39,16 +39,16 @@ export async function sendNotification(
   siteUrl: string,
   details?: string,
   availableSlots?: AvailableSlot[]
-): Promise<void> {
+): Promise<boolean> {
   if (EMAIL_PROVIDER === 'none') {
     console.log('No email provider configured. Set SENDGRID_API_KEY or GMAIL_USER + GMAIL_APP_PASSWORD.');
     console.log(`Would have sent notification for: ${siteName}`);
-    return;
+    return false;
   }
 
   if (NOTIFICATION_EMAILS.length === 0) {
     console.log('No notification emails configured. Skipping email notification.');
-    return;
+    return false;
   }
 
   console.log(`Using email provider: ${EMAIL_PROVIDER}`);
@@ -131,6 +131,7 @@ This is an automated notification from your Availability Notifier service.
       });
     }
     console.log(`Notification sent to ${NOTIFICATION_EMAILS.length} recipients via ${EMAIL_PROVIDER}`);
+    return true;
   } catch (error) {
     console.error('Failed to send email notification:', error);
     throw error;

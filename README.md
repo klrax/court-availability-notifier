@@ -23,6 +23,9 @@ Required variables:
 - `SENDGRID_API_KEY` - Your SendGrid API key
 - `FROM_EMAIL` - Sender email address (must be verified in SendGrid)
 - `NOTIFICATION_EMAILS` - Comma-separated list of recipient emails
+- `NOTIFICATION_DEDUPE_MINUTES` - Optional window for suppressing repeated notifications for the same slot. Defaults to 60.
+
+When availability is found, the service writes a structured Cloud Logging entry after a notification is sent. Future checks query those logs and suppress slots that were already reported within the dedupe window.
 
 ### 3. Customize site checkers
 

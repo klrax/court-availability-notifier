@@ -1,5 +1,10 @@
 import { chromium, Browser, Page } from 'playwright';
 import { sendNotification } from './email';
+import {
+  getNotificationDedupeResult,
+  logAvailabilityNotification,
+  logSkippedDuplicateNotification,
+} from './notificationLog';
 import { SiteConfig, CheckResult, TimePeriod, AvailableSlot, SiteCheckResult } from './types';
 
 // Configuration for WS-SCS site
@@ -46,14 +51,19 @@ const SITES: SiteConfig[] = [
       // Available slots show: calendar_available_outline.svg (空き)
       // Partially available: calendar_few-available_outline.svg (一部空き)
       // Booked slots show: calendar_full_outline.svg (予約あり)
-      
-      const availableSlots = await page.locator('img[src*="calendar_available_outline"]').count();
-      const partiallyAvailable = await page.locator('img[src*="calendar_few-available_outline"]').count();
-      
+
+      // Only count availability icons within the results table (not the legend)
+      const availableSlots = await page.locator('#week-info img[src*="calendar_available_outline"]').count();
+      const partiallyAvailable = await page.locator('#week-info img[src*="calendar_few-available_outline"]').count();
+      const bookedSlots = await page.locator('#week-info img[src*="calendar_full_outline"]').count();
+
+      console.log(`Availability check: available=${availableSlots}, partial=${partiallyAvailable}, booked=${bookedSlots}`);
+
       // Check if "no results" message is shown
       const noResultsVisible = await page.locator('#aki-notfound:not(.display-none)').count() > 0;
-      
+
       const hasAvailability = (availableSlots > 0 || partiallyAvailable > 0) && !noResultsVisible;
+      console.log(`Has availability: ${hasAvailability}`);
       
       if (!hasAvailability) {
         return { available: false, slots: [] };
@@ -63,13 +73,15 @@ const SITES: SiteConfig[] = [
       const slots: AvailableSlot[] = [];
       const facilityName = await page.locator('#week-info caption').textContent() || '';
       
-      // Get all available cells (they have the available icon)
-      const availableCells = page.locator('td:has(img[src*="calendar_available_outline"]), td:has(img[src*="calendar_few-available_outline"])');
+      // Get all available cells within the results table only
+      const availableCells = page.locator('#week-info td:has(img[src*="calendar_available_outline"]), #week-info td:has(img[src*="calendar_few-available_outline"])');
       const cellCount = await availableCells.count();
+      console.log(`Found ${cellCount} available cells`);
       
       for (let i = 0; i < cellCount; i++) {
         const cell = availableCells.nth(i);
         const cellId = await cell.getAttribute('id');
+        console.log(`Cell ${i} id: ${cellId}`);
         
         if (cellId) {
           // Cell ID format: YYYYMMDD_TimeCode (e.g., 20260117_10)
@@ -138,7 +150,32 @@ export async function checkAllSites(): Promise<CheckResult[]> {
       results.push(result);
 
       if (result.available) {
-        await sendNotification(site.name, site.url, result.details, result.availableSlots);
+        const dedupeResult = await getNotificationDedupeResult(site.name, result.availableSlots);
+
+        if (!dedupeResult.shouldNotify) {
+          logSkippedDuplicateNotification(site.name, site.url, dedupeResult);
+          continue;
+        }
+
+        const sent = await sendNotification(
+          site.name,
+          site.url,
+          result.details,
+          dedupeResult.slotsToNotify
+        );
+
+        if (sent) {
+          const sentSlotKeys = dedupeResult.candidateSlotKeys.filter(
+            (key) => !dedupeResult.skippedSlotKeys.includes(key)
+          );
+          logAvailabilityNotification(
+            site.name,
+            site.url,
+            result.details,
+            dedupeResult.slotsToNotify,
+            sentSlotKeys
+          );
+        }
       }
     }
   } catch (error) {

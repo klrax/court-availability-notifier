@@ -6,6 +6,9 @@ COPY package*.json ./
 
 RUN npm ci
 
+# Install Playwright browsers
+RUN npx playwright install chromium
+
 COPY . .
 
 RUN npm run build
